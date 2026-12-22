@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Smart Building Energy and Occupancy Monitor
 
 ## 1. Project Overview
@@ -218,3 +219,6 @@ SMART BUILDING MONITOR
 The Smart Building Energy and Occupancy Monitor provides a database-backed solution for managing building devices, sensor readings, alerts, maintenance work orders and energy consumption.
 
 The project demonstrates Java programming, object-oriented design, JDBC database connectivity, SQL operations, exception handling, transaction management and unit testing.
+=======
+# smartbuilding
+>>>>>>> 12cf8d5ac725a09834079c7019b6d1dcd65f0aa7
