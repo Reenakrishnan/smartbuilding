@@ -1,0 +1,287 @@
+
+-- =====================================================
+-- IOT SMART BUILDING ENERGY AND OCCUPANCY MONITOR
+-- DATABASE AND TABLE CREATION
+-- =====================================================
+
+CREATE DATABASE IF NOT EXISTS SmartBuildingDB;
+
+USE SmartBuildingDB;
+
+
+-- =====================================================
+-- 1. BUILDING TABLE
+-- Stores building details
+-- =====================================================
+
+CREATE TABLE IF NOT EXISTS building (
+    building_id INT AUTO_INCREMENT PRIMARY KEY,
+    building_name VARCHAR(100) NOT NULL,
+    address VARCHAR(255) NOT NULL,
+    city VARCHAR(80) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT uq_building_name_address
+    UNIQUE (building_name, address)
+);
+
+
+-- =====================================================
+-- 2. ZONE TABLE
+-- Stores zones inside each building
+-- =====================================================
+
+CREATE TABLE IF NOT EXISTS zone (
+    zone_id INT AUTO_INCREMENT PRIMARY KEY,
+    building_id INT NOT NULL,
+    zone_name VARCHAR(100) NOT NULL,
+    floor_number INT NOT NULL,
+    description VARCHAR(255),
+
+    CONSTRAINT fk_zone_building
+    FOREIGN KEY (building_id)
+    REFERENCES building(building_id),
+
+    CONSTRAINT uq_building_zone
+    UNIQUE (building_id, zone_name)
+);
+
+
+-- =====================================================
+-- 3. DEVICE TABLE
+-- Stores sensors and monitoring devices
+-- =====================================================
+
+CREATE TABLE IF NOT EXISTS device (
+    device_id INT AUTO_INCREMENT PRIMARY KEY,
+    zone_id INT NOT NULL,
+    device_name VARCHAR(100) NOT NULL,
+    serial_number VARCHAR(100) NOT NULL UNIQUE,
+
+    device_type ENUM(
+        'TEMPERATURE_SENSOR',
+        'POWER_METER'
+    ) NOT NULL,
+
+    status ENUM(
+        'ONLINE',
+        'OFFLINE',
+        'MAINTENANCE'
+    ) DEFAULT 'ONLINE',
+
+    installed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    last_seen_at TIMESTAMP NULL,
+
+    CONSTRAINT fk_device_zone
+    FOREIGN KEY (zone_id)
+    REFERENCES zone(zone_id)
+);
+
+
+-- =====================================================
+-- 4. TECHNICIAN TABLE
+-- Stores technician information
+-- =====================================================
+
+CREATE TABLE IF NOT EXISTS technician (
+    technician_id INT AUTO_INCREMENT PRIMARY KEY,
+    technician_name VARCHAR(100) NOT NULL,
+    email VARCHAR(120) NOT NULL UNIQUE,
+    phone VARCHAR(20),
+
+    availability ENUM(
+        'AVAILABLE',
+        'BUSY',
+        'UNAVAILABLE'
+    ) DEFAULT 'AVAILABLE'
+);
+
+
+-- =====================================================
+-- 5. THRESHOLD RULE TABLE
+-- Stores monitoring threshold rules
+-- =====================================================
+
+CREATE TABLE IF NOT EXISTS threshold_rule (
+    rule_id INT AUTO_INCREMENT PRIMARY KEY,
+    rule_name VARCHAR(100) NOT NULL,
+
+    metric_type ENUM(
+        'TEMPERATURE',
+        'ENERGY'
+    ) NOT NULL,
+
+    comparison_operator ENUM(
+        '>',
+        '<',
+        '>=',
+        '<=',
+        '='
+    ) NOT NULL,
+
+    threshold_value DECIMAL(12,2) NOT NULL,
+    unit VARCHAR(20) NOT NULL,
+
+    severity ENUM(
+        'LOW',
+        'MEDIUM',
+        'HIGH',
+        'CRITICAL'
+    ) DEFAULT 'MEDIUM',
+
+    description VARCHAR(255),
+
+    CONSTRAINT chk_threshold_value
+    CHECK (
+        metric_type = 'TEMPERATURE'
+        OR threshold_value >= 0
+    )
+);
+
+
+-- =====================================================
+-- 6. DEVICE_THRESHOLD_RULE TABLE
+-- Junction table for many-to-many relationship
+-- =====================================================
+
+CREATE TABLE IF NOT EXISTS device_threshold_rule (
+    device_id INT NOT NULL,
+    rule_id INT NOT NULL,
+    assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (device_id, rule_id),
+
+    CONSTRAINT fk_dtr_device
+    FOREIGN KEY (device_id)
+    REFERENCES device(device_id),
+
+    CONSTRAINT fk_dtr_rule
+    FOREIGN KEY (rule_id)
+    REFERENCES threshold_rule(rule_id)
+);
+
+
+-- =====================================================
+-- 7. READING TABLE
+-- Stores sensor readings
+-- =====================================================
+
+CREATE TABLE IF NOT EXISTS `reading` (
+    reading_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    device_id INT NOT NULL,
+
+    metric_type ENUM(
+        'TEMPERATURE',
+        'ENERGY'
+    ) NOT NULL,
+
+    reading_value DECIMAL(12,2) NOT NULL,
+    unit VARCHAR(20) NOT NULL,
+
+    recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_reading_device
+    FOREIGN KEY (device_id)
+    REFERENCES device(device_id),
+
+    CONSTRAINT chk_reading_value
+    CHECK (
+        (metric_type = 'TEMPERATURE'
+         AND reading_value BETWEEN -50 AND 100)
+        OR
+        (metric_type = 'ENERGY'
+         AND reading_value >= 0)
+    ),
+
+    INDEX idx_device_recorded (device_id, recorded_at)
+);
+
+
+-- =====================================================
+-- 8. ALERT TABLE
+-- Stores alerts generated by threshold violations
+-- =====================================================
+
+CREATE TABLE IF NOT EXISTS alert (
+    alert_id INT AUTO_INCREMENT PRIMARY KEY,
+    device_id INT NOT NULL,
+    rule_id INT NOT NULL,
+
+    alert_message VARCHAR(255) NOT NULL,
+
+    severity ENUM(
+        'LOW',
+        'MEDIUM',
+        'HIGH',
+        'CRITICAL'
+    ) NOT NULL,
+
+    status ENUM(
+        'ACTIVE',
+        'ACKNOWLEDGED',
+        'RESOLVED'
+    ) DEFAULT 'ACTIVE',
+
+    triggered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_alert_device_rule
+    FOREIGN KEY (device_id, rule_id)
+    REFERENCES device_threshold_rule(device_id, rule_id),
+
+    INDEX idx_alert_duplicate
+    (device_id, rule_id, triggered_at)
+);
+
+
+-- =====================================================
+-- 9. WORK_ORDER TABLE
+-- Stores maintenance work orders
+-- =====================================================
+
+CREATE TABLE IF NOT EXISTS work_order (
+    work_order_id INT AUTO_INCREMENT PRIMARY KEY,
+    device_id INT NOT NULL,
+    technician_id INT NULL,
+
+    title VARCHAR(150) NOT NULL,
+    description TEXT,
+
+    priority ENUM(
+        'LOW',
+        'MEDIUM',
+        'HIGH',
+        'URGENT'
+    ) DEFAULT 'MEDIUM',
+
+    status ENUM(
+        'OPEN',
+        'ASSIGNED',
+        'CLOSED'
+    ) DEFAULT 'OPEN',
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    assigned_at DATETIME NULL,
+    closed_at DATETIME NULL,
+
+    CONSTRAINT fk_workorder_device
+    FOREIGN KEY (device_id)
+    REFERENCES device(device_id),
+
+    CONSTRAINT fk_workorder_technician
+    FOREIGN KEY (technician_id)
+    REFERENCES technician(technician_id),
+
+    INDEX idx_workorder_status (status)
+);
+
+
+-- =====================================================
+-- DISPLAY ALL CREATED TABLES
+-- =====================================================
+
+SHOW TABLES;
+
+
+-- =====================================================
+-- DATABASE TABLE CREATION COMPLETED
+-- =====================================================
