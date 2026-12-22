@@ -1,3 +1,4 @@
 target/
-*.class
 .vscode/
+*.class
+src/main/resources/db.properties
